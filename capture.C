@@ -1102,12 +1102,14 @@ void Capture::draw_score(int do_flash, int do_lock)
         }
 
 // new page
-//        printf("Capture::draw_score %d max_y + y_offset=%d\n", 
-//            __LINE__, max_y + y_offset);
+//printf("Capture::draw_score %d drawing_page=%d max_y - y_offset=%d\n", 
+//__LINE__, drawing_page, max_y - y_offset);
         if(max_y - y_offset > ROOT_H)
         {
+// bottom extends below current page
             drawing_page++;
-            y_offset += min_y;
+// shift top to top of page
+            y_offset += min_y - y_offset;
             int top = -line->min_y.get(0);
 // add space above 1st line
             if(top > STAFF_SPACING)
@@ -1124,6 +1126,8 @@ void Capture::draw_score(int do_flash, int do_lock)
 //            printf("    y1=%d\n", line->y1.get(i));
         }
         line->page = drawing_page;
+//printf("Capture::draw_score %d drawing_page=%d max_y - y_offset=%d\n", 
+//__LINE__, drawing_page, max_y - y_offset);
     }
 
 
