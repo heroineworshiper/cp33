@@ -208,8 +208,8 @@
 
 
 #define ENABLE_DEBUG
-//#define DEBUG_TOUCHPAD
-//#define DEBUG_USB
+#define DEBUG_TOUCHPAD
+#define DEBUG_USB
 
 typedef union 
 {

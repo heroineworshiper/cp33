@@ -30,6 +30,7 @@ class Group;
 class Note;
 class Line;
 class Beat;
+class LineStaff;
 
 
 

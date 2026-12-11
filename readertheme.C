@@ -131,6 +131,8 @@ void ReaderTheme::initialize()
     new_toggle("8va_button.png", "8va_toggle");
     new_toggle("rest_button.png", "rest_toggle");
     new_toggle("key.png", "key_toggle");
+    new_toggle("grace_button.png", "grace_toggle");
+    new_toggle("accent_button.png", "accent_toggle");
 
 
 

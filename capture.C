@@ -173,6 +173,8 @@ void Capture::create_objects()
     }
 
     quarter = new BC_Pixmap(mwindow, theme->new_image("quarter.png"), PIXMAP_ALPHA);
+    grace = new BC_Pixmap(mwindow, theme->new_image("grace.png"), PIXMAP_ALPHA);
+    accent = new BC_Pixmap(mwindow, theme->new_image("accent.png"), PIXMAP_ALPHA);
     sharp = new BC_Pixmap(mwindow, theme->new_image("sharp.png"), PIXMAP_ALPHA);
     flat = new BC_Pixmap(mwindow, theme->new_image("flat.png"), PIXMAP_ALPHA);
     natural = new BC_Pixmap(mwindow, theme->new_image("natural.png"), PIXMAP_ALPHA);
@@ -186,7 +188,9 @@ void Capture::create_objects()
 }
 
 // always centered around X=0
-void Capture::process_group(Staff *staff, Group *group)
+void Capture::process_group(Staff *staff, 
+    Group *group, 
+    Line *line)
 {
     group->images.remove_all_objects();
 
@@ -323,21 +327,29 @@ void Capture::process_group(Staff *staff, Group *group)
 
         case IS_OCTAVE:
         {
-            staff->current_8va = group;
+// the default y position
             int y;
             if(group->octave < 0)
                 y = LINE_SPACING * 4;
             else
                 y = -octave->get_h();
-// must determine coords after laying all the notes out
-            group->images.append(new DrawObject(-octave->get_w() / 2,
+// must update coords after laying all the notes out
+            DrawObject *dobject;
+            group->images.append(dobject = new DrawObject(
+                -octave->get_w() / 2,
                 y,
                 octave));
             group->advance = BEAT_PAD;
-// printf("MWindow::process_group %d current_8va=%d octave_remane=%f\n", 
+// create the 1st temporary for the 8va
+            Group *new_8va = new Group;
+            line->temp_8vas.append(new_8va);
+            new_8va->copy_from(group);
+            new_8va->orig_group = group;
+            staff->current_8va = group;
+// printf("MWindow::process_group %d line=%p current_8va=%p\n", 
 // __LINE__,
-// staff->current_8va,
-// staff->octave_remane);
+// line,
+// staff->current_8va);
             break;
         }
 
@@ -633,28 +645,41 @@ void Capture::process_group(Staff *staff, Group *group)
                     object->x -= max_x;
             }
 
-// shift octave marker
-            if(have_8va_marker)
-            {
-                DrawObject *octave_marker = staff->current_8va->images.get(0);
-                for(int j = 0; j < group->images.size(); j++)
-                {
-                    DrawObject *object = group->images.get(j);
-                    
-                    if(staff->current_8va->octave < 0)
-                    {
-                        int y2 = object->get_y2();
-                        if(y2 > octave_marker->y)
-                            octave_marker->y = y2;
-                    }
-                    else
-                    {
-                        int y1 = object->y;
-                        if(y1 < octave_marker->get_y2())
-                            octave_marker->y = y1 - octave_marker->pixmap->get_h();
-                    }
-                }
-            }
+// shift existing octave marker.  Separate pass
+//             if(have_8va_marker)
+//             {
+//                 Group *temp_8va = line->get_temp_8va(staff->current_8va);
+// printf("MWindow::process_group %d line=%p currrent_8va=%p temp_8va=%p\n", 
+// __LINE__, line, staff->current_8va, temp_8va);
+//                 DrawObject *octave_marker = temp_8va->images.get(0);
+//                 for(int j = 0; j < group->images.size(); j++)
+//                 {
+//                     DrawObject *object = group->images.get(j);
+//                     
+//                     if(staff->current_8va->octave < 0)
+//                     {
+//                         int y2 = object->get_y2();
+// printf("MWindow::process_group %d y2=%d octave_marker->y=%d\n", 
+// __LINE__, y2, octave_marker->y);
+//                         if(y2 > octave_marker->y)
+//                         {
+// printf("MWindow::process_group %d lowering 8va temp_8va=%p\n", 
+// __LINE__, temp_8va);
+//                             octave_marker->y = y2;
+//                         }
+//                     }
+//                     else
+//                     {
+//                         int y1 = object->y;
+//                         if(y1 < octave_marker->get_y2())
+//                         {
+// printf("MWindow::process_group %d raising 8va temp_8va=%p\n", 
+// __LINE__, temp_8va);
+//                             octave_marker->y = y1 - octave_marker->pixmap->get_h();
+//                         }
+//                     }
+//                 }
+//             }
 
 // left justify all objects
 //             int min_x = 0x7fffffff;
@@ -704,15 +729,20 @@ void Capture::draw_group(Line *line, int y, Staff *staff, Group *group)
             break;
         case IS_OCTAVE:
         {
-            staff->current_8va = group;
 // draw octave line
-            if(line->page == capture_page)
+            staff->current_8va = group->orig_group;
+            if(line->page == capture_page &&
+                group->orig_group)
             {
                 DrawObject *image = group->images.get(0);
+// only orig_group x2 is updated
+                int image_x2 = group->orig_group->images.get(0)->x2;
                 int y2 = image->y + y + image->pixmap->get_h() / 2;
                 int x1 = image->x - line->x1 + line->x_pad + image->pixmap->get_w();
-                int x2 = image->x2 - line->x1 + line->x_pad;
+                int x2 = image_x2 - line->x1 + line->x_pad;
 
+//printf("Capture::draw_group %d orig_group=%p x1=%d x2=%d y2=%d\n", 
+//__LINE__, group->orig_group, x1, x2, y2);
                 draw_8va_line(group, x1, x2, y2);
             }
             break;
@@ -726,8 +756,9 @@ void Capture::draw_group(Line *line, int y, Staff *staff, Group *group)
                 {
                     DrawObject *image = group->images.get(0);
                     int last = Score::instance->staves.size() - 1;
+                    
                     image->w = BEAT_PAD;
-                    image->h = line->y1.get(last) + LINE_SPACING * 4 - 
+                    image->h = line->y1(last) + LINE_SPACING * 4 - 
                         image->abs_y;
                     mwindow->BC_Window::draw_line(image->abs_x, 
                         image->abs_y,
@@ -774,13 +805,15 @@ void Capture::draw_score(int do_flash, int do_lock)
 {
     Score *score = Score::instance;
     int margin = 5;
+    int staves = score->staves.size();
     char temp[BCTEXTLEN];
     
     mwindow->cursor_visible = 0;
 // reset the temporaries
+// TODO: delete all the images
     score->beats.remove_all_objects();
     score->lines.remove_all_objects();
-    for(int i = 0; i < score->staves.size(); i++)
+    for(int i = 0; i < staves; i++)
     {
         Staff *staff = score->staves.get(i);
         staff->reset(1);
@@ -804,16 +837,12 @@ void Capture::draw_score(int do_flash, int do_lock)
         margin + mwindow->get_text_ascent(SMALLFONT), temp);
 
 
-// start of current line
-    int y1 = 0;
 
 
 // pass 1: determine the extents
     double current_time = 0;
     double prev_time = 0;
 
-    Line *line = 0;
-    int new_line = 1;
 // current position relative to the infinitely wide line
     int x = 0;
     int prev_x = x;
@@ -824,6 +853,8 @@ void Capture::draw_score(int do_flash, int do_lock)
     int line_w = x2 - x1;
 // advance the cursor 1 line
     int dangling_cursor = 0;
+    Line *line = 0;
+    int new_line = 1;
 
 
     cursor_x1 = cursor_x2 = -1;
@@ -837,6 +868,7 @@ void Capture::draw_score(int do_flash, int do_lock)
 
         if(new_line)
         {
+//printf("Capture::draw_score %d new line line=%d\n", __LINE__, score->lines.size());
             new_line = 0;
 // adjust the start & end of the line after line 1
             int cleff_w = 0;
@@ -846,7 +878,7 @@ void Capture::draw_score(int do_flash, int do_lock)
                 x1 = margin;
                 x2 = mwindow->root_w - margin;
 
-                for(int i = 0; i < score->staves.size(); i++)
+                for(int i = 0; i < staves; i++)
                 {
                     Staff *staff = score->staves.get(i);
                     if(staff->current_cleff_obj && 
@@ -874,20 +906,25 @@ void Capture::draw_score(int do_flash, int do_lock)
                 dangling_cursor = 0;
             }
 
-// compute the min & max Y from the 8va extensions
-            for(int i = 0; i < score->staves.size(); i++)
+// Extend the current 8va's
+            for(int i = 0; i < staves; i++)
             {
                 Staff *staff = score->staves.get(i);
+//printf("Capture::draw_score %d line=%p staff->current_8va=%p\n", 
+//__LINE__, line, staff->current_8va);
                 if(staff->current_8va)
                 {
-                    Group *group = staff->current_8va;
-                    DrawObject *image = group->images.get(0);
+                    DrawObject *image = staff->current_8va->images.get(0);
+// 8va extends past start of current line
                     if(image->x2 > line->x1)
                     {
-                        if(image->y < line->min_y.get(i))
-                            line->min_y.set(i, image->y);
-                        if(image->get_y2() > line->max_y.get(i))
-                            line->max_y.set(i, image->get_y2());
+// create a new temp in the current line to store new coordinates
+                        Group *new_8va = new Group;
+                        line->temp_8vas.append(new_8va);
+                        new_8va->copy_from(staff->current_8va);
+                        new_8va->orig_group = staff->current_8va;
+//printf("Capture::draw_score %d line=%d staff->current_8va=%p temp_8va=%p\n", 
+//__LINE__, score->lines.size() - 1, staff->current_8va, new_8va);
                     }
                 }
             }
@@ -907,7 +944,7 @@ void Capture::draw_score(int do_flash, int do_lock)
                 if(group->time == current_time)
                 {
 // draw it
-                    process_group(staff, group);
+                    process_group(staff, group, line);
                     staff->beat_end = j + 1;
                 }
                 else
@@ -921,7 +958,7 @@ void Capture::draw_score(int do_flash, int do_lock)
             }
         }
 
-// get X,Y extents of the beat
+// get X extents of the beat
         int min_x = 0x7fffffff;
         int max_x = 0;
         int max_pad = 0;
@@ -931,6 +968,8 @@ void Capture::draw_score(int do_flash, int do_lock)
             for(int j = staff->beat_start; j < staff->beat_end; j++)
             {
                 Group *group = staff->groups.get(j);
+//if(group->type == IS_OCTAVE) printf("Capture::draw_score %d staff=%d new_8va=%p\n", 
+//__LINE__, i, temp_8va);
                 for(int k = 0; k < group->images.size(); k++)
                 {
                     DrawObject *image = group->images.get(k);
@@ -938,10 +977,6 @@ void Capture::draw_score(int do_flash, int do_lock)
                         min_x = image->x;
                     if(image->get_x2() > max_x)
                         max_x = image->get_x2();
-                    if(image->y < line->min_y.get(i))
-                        line->min_y.set(i, image->y);
-                    if(image->get_y2() > line->max_y.get(i))
-                        line->max_y.set(i, image->get_y2());
                 }
 
                 if(group->advance > max_pad) max_pad = group->advance;
@@ -966,14 +1001,19 @@ void Capture::draw_score(int do_flash, int do_lock)
             for(int j = staff->beat_start; j < staff->beat_end; j++)
             {
                 Group *group = staff->groups.get(j);
-                for(int k = 0; k < group->images.size(); k++)
+                if(group->type == IS_OCTAVE)
+                    group = line->get_temp_8va(group);
+                if(group)
                 {
-                    DrawObject *image = group->images.get(k);
-                    image->x += x + (-min_x);
+                    for(int k = 0; k < group->images.size(); k++)
+                    {
+                        DrawObject *image = group->images.get(k);
+                        image->x += x + (-min_x);
+                    }
                 }
             }
 
-// update the octave markers
+// update the orig octave markers
             if(staff->current_8va &&
                 staff->current_8va->time + staff->current_8va->length > current_time)
             {
@@ -981,6 +1021,8 @@ void Capture::draw_score(int do_flash, int do_lock)
 // Don't add BEAT_PAD here because it'll cause it to wrap
 // Might have to base wrapping on the beat number instead of x2
                 image->x2 = x + (max_x - min_x) + max_pad / 2;
+                Group *temp_8va = line->get_temp_8va(staff->current_8va);
+                if(temp_8va) temp_8va->images.get(0)->x2 = image->x2;
 // printf("MWindow::draw_score %d x=%d max_x=%d min_x=%d max_pad=%d\n",
 // __LINE__,
 // x,
@@ -996,43 +1038,12 @@ void Capture::draw_score(int do_flash, int do_lock)
         x += (max_x - min_x) + max_pad;
 
 // if we hit the end of the line, end it before the current beat & 
-// start a new line
+// start a new line.  Helas, this won't update an extension of the 8va.
         if(x - line->x1 >= line_w || !got_next)
         {
 //printf("MWindow::draw_score %d x=%d line->x1=%d line_w=%d current_time=%f\n",
 //__LINE__, x, line->x1, line_w, current_time);
             line->end_time = current_time;
-
-// get y of each staff
-            for(int i = 0; i < score->staves.size(); i++)
-            {
-                Staff *staff = score->staves.get(i);
-
-// space above staff
-                if(i == 0)
-                {
-                    int top = -line->min_y.get(i);
-                    if(top > STAFF_SPACING) 
-                        y1 += top;
-                    else
-                        y1 += STAFF_SPACING;
-                }
-                else
-                {
-// gap between staffs
-                    int gap = line->max_y.get(i - 1) - 
-                        LINE_SPACING * 4 + 
-                        -line->min_y.get(i);
-                    if(gap > CLEFF_SPACING)
-                        y1 += gap;
-                    else
-                        y1 += CLEFF_SPACING;
-                }
-
-                line->y1.set(i, y1);
-                y1 += 4 * LINE_SPACING;
-            }
-
             new_line = 1;
         }
         else
@@ -1059,6 +1070,125 @@ void Capture::draw_score(int do_flash, int do_lock)
         current_time = next_time;
     }
 
+
+// pass 2: compute vertical line spacing after all the X positions are known
+// start of current line
+    int y1 = 0;
+    for(int line_n = 0; line_n < score->lines.size(); line_n++)
+    {
+        line = score->lines.get(line_n);
+        for(int i = 0; i < line->temp_8vas.size(); i++)
+        {
+            Group *temp_8va = line->temp_8vas.get(i);
+            DrawObject *temp_image = temp_8va->images.get(0);
+// inspect all the objects this temp_8va covers
+            int staff_n = temp_8va->get_staff_n();
+            if(staff_n >= 0)
+            {
+                Staff *staff = score->staves.get(staff_n);
+                for(int group_n = 0; group_n < staff->groups.size(); group_n++)
+                {
+                    Group *group = staff->groups.get(group_n);
+                    if(group->type == IS_CHORD &&
+                        group->time >= temp_8va->time &&
+                        group->time < temp_8va->time + temp_8va->length &&
+                        group->time >= line->start_time &&
+                        group->time < line->end_time)
+                    {
+                        for(int image_n = 0; image_n < group->images.size(); image_n++)
+                        {
+                            DrawObject *image = group->images.get(image_n);
+// extend the 8va y extents
+                            if(temp_8va->octave < 0)
+                            {
+                                int y2 = image->get_y2();
+                                if(y2 > temp_image->y) temp_image->y = y2;
+// extend the min/max y of the line here since 8va temps are not part of groups
+                                y2 = temp_image->get_y2();
+                                if(y2 > line->max_y(staff_n))
+                                    line->max_y(staff_n) = y2;
+                            }
+                            else
+                            {
+                                int y1 = image->y;
+                                if(y1 < temp_image->get_y2())
+                                {
+                                    temp_image->y = y1 - temp_image->pixmap->get_h();
+// extend the min/max y of the line
+                                    if(temp_image->y < line->min_y(staff_n))
+                                    {
+//printf("MWindow::draw_score %d line=%d min_y=%d\n", __LINE__, line_n, line->min_y(staff_n));
+                                        line->min_y(staff_n) = temp_image->y;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+// extend the min/max y of the line, based on the chords
+        for(int staff_n = 0; staff_n < staves; staff_n++)
+        {
+            Staff *staff = score->staves.get(staff_n);
+            for(int group_n = 0; group_n < staff->groups.size(); group_n++)
+            {
+                Group *group = staff->groups.get(group_n);
+                if(group->time >= line->start_time && group->time < line->end_time)
+                {
+                    for(int image_n = 0; image_n < group->images.size(); image_n++)
+                    {
+                        DrawObject *image = group->images.get(image_n);
+                        if(image->y < line->min_y(staff_n))
+                            line->min_y(staff_n) = image->y;
+                        if(image->get_y2() > line->max_y(staff_n))
+                            line->max_y(staff_n) = image->get_y2();
+                    }
+                }
+            }
+            
+// get y of each staff
+// compute space above line
+            if(staff_n == 0)
+            {
+                int top = -line->min_y(staff_n);
+                if(top > LINE_SPACING2) 
+                    y1 += top - LINE_SPACING2;
+                y1 += LINE_SPACING2;
+            }
+            else
+            {
+// gap between staves
+                int gap = line->max_y(staff_n - 1) - 
+                    CLEFF_SPACING + 
+                    -line->min_y(staff_n);
+                if(gap > CLEFF_SPACING)
+                    y1 += gap - CLEFF_SPACING;
+                y1 += CLEFF_SPACING;
+            }
+
+            line->y1(staff_n) = y1;
+
+// gap below line
+            if(staff_n >= staves - 1)
+            {
+//printf("MWindow::draw_score %d line=%d max_y=%d\n", 
+//__LINE__, line_n, line->max_y(staff_n));
+                if(line->max_y(staff_n) > LINE_SPACING2)
+                    y1 += line->max_y(staff_n) - LINE_SPACING2;
+                y1 += LINE_SPACING2;
+            }
+            else
+            {
+// min space between staves
+                y1 += CLEFF_SPACING;
+            }
+        }
+    }
+
+    
+
 // cursor after end of score
 // printf("MWindow::draw_score %d cursor_x1=%d cursor_x2=%d\n",
 // __LINE__, cursor_x1, cursor_x2);
@@ -1075,8 +1205,7 @@ void Capture::draw_score(int do_flash, int do_lock)
 
 
 
-// pass 2: paginate
-    int staves = score->staves.size();
+// pass 3: paginate
     int drawing_page = 0;
 // amount to subtract from the current line y
     int y_offset = 0;
@@ -1090,9 +1219,9 @@ void Capture::draw_score(int do_flash, int do_lock)
 //            __LINE__, line_n, y_offset);
         for(int i = 0; i < staves; i++)
         {
-            int line_y1 = line->y1.get(i);
-            int line_min = line->min_y.get(i);
-            int line_max = line->max_y.get(i);
+            int line_y1 = line->y1(i);
+            int line_min = line->min_y(i);
+            int line_max = line->max_y(i);
 //            printf("    y1=%d min_y=%d max_y=%d\n", 
 //                line_y1,
 //                line_min,
@@ -1110,19 +1239,22 @@ void Capture::draw_score(int do_flash, int do_lock)
             drawing_page++;
 // shift top to top of page
             y_offset += min_y - y_offset;
-            int top = -line->min_y.get(0);
+
+            int top = -line->min_y(0);
+            y_offset -= top;
+
 // add space above 1st line
-            if(top > STAFF_SPACING)
-                y_offset -= top;
-            else
-                y_offset -= STAFF_SPACING;
+//             if(top > CLEFF_SPACING)
+//                 y_offset -= top;
+//             else
+//                 y_offset -= CLEFF_SPACING;
         }
 
 // shift the line
         for(int i = 0; i < staves; i++)
         {
-            int line_y1 = line->y1.get(i);
-            line->y1.set(i, line_y1 - y_offset);
+            int line_y1 = line->y1(i);
+            line->y1(i) = line_y1 - y_offset;
 //            printf("    y1=%d\n", line->y1.get(i));
         }
         line->page = drawing_page;
@@ -1131,7 +1263,7 @@ void Capture::draw_score(int do_flash, int do_lock)
     }
 
 
-// pass 3: draw the score
+// pass 4: draw the score
     current_time = 0;
     double line_start_time = 0;
 // the cursor extents for the current line
@@ -1165,15 +1297,15 @@ void Capture::draw_score(int do_flash, int do_lock)
 // single staff
             if(current_staff >= 0 && current_staff < score->staves.size())
             {
-                cursor_y1 = line->y1.get(current_staff) + line->min_y.get(current_staff);
-                cursor_y2 = line->y1.get(current_staff) + line->max_y.get(current_staff);
+                cursor_y1 = line->y1(current_staff) + line->min_y(current_staff);
+                cursor_y2 = line->y1(current_staff) + line->max_y(current_staff);
             }
             else
             if(current_staff < 0 && score->staves.size() > 0)
             {
                 int last = score->staves.size() - 1;
-                cursor_y1 = line->y1.get(0) + line->min_y.get(0);
-                cursor_y2 = line->y1.get(last) + line->max_y.get(last);
+                cursor_y1 = line->y1(0) + line->min_y(0);
+                cursor_y2 = line->y1(last) + line->max_y(last);
             }
 
             mwindow->set_color(BLUE);
@@ -1181,9 +1313,9 @@ void Capture::draw_score(int do_flash, int do_lock)
             int x = cursor_x1 - line->x1 + line->x_pad;
             mwindow->set_line_dashes(1);
             mwindow->BC_Window::draw_line(x,
-                line->y1.get(0) + line->min_y.get(0),
+                line->y1(0) + line->min_y(0),
                 x,
-                line->y1.get(staves - 1) + line->max_y.get(staves - 1));
+                line->y1(staves - 1) + line->max_y(staves - 1));
             mwindow->set_line_dashes(0);
 // selected staff only
             mwindow->draw_box(x, 
@@ -1212,9 +1344,9 @@ void Capture::draw_score(int do_flash, int do_lock)
                 for(int j = 0; j < 5; j++)
                 {
                     mwindow->BC_Window::draw_line(x1, 
-                        line->y1.get(i) + j * LINE_SPACING, 
+                        line->y1(i) + j * LINE_SPACING, 
                         x2, 
-                        line->y1.get(i) + j * LINE_SPACING);
+                        line->y1(i) + j * LINE_SPACING);
                 }
 
     // replicate cleffs, key signatures, 8va markers
@@ -1232,7 +1364,7 @@ void Capture::draw_score(int do_flash, int do_lock)
     // __LINE__, x, image->x, min_x);
                         mwindow->draw_pixmap(image->pixmap,
                             x + image->x - min_x,
-                            image->y + line->y1.get(i));
+                            image->y + line->y1(i));
                         x += group->get_w() + BEAT_PAD;
                     }
 
@@ -1246,28 +1378,35 @@ void Capture::draw_score(int do_flash, int do_lock)
                             DrawObject *image = group->images.get(k);
                             mwindow->draw_pixmap(image->pixmap,
                                 x + image->x - min_x,
-                                image->y + line->y1.get(i));
+                                image->y + line->y1(i));
                         }
                         x += group->get_w() + BEAT_PAD;
                     }
 
-    // extend the 8va
+// extend previous 8va onto new line
                     if(staff->current_8va)
                     {
-                        Group *group = staff->current_8va;
-                        DrawObject *image = group->images.get(0);
-                        if(image->x2 > line->x1)
+                        Group *temp_8va = line->get_temp_8va(staff->current_8va);
+//printf("Capture::draw_score %d current_8va=%p temp_8va=%p\n", 
+//__LINE__, staff->current_8va, temp_8va);
+                        if(temp_8va)
                         {
-    //printf("Capture::draw_score %d line_n=%d x2=%d x1=%d 8va continues\n", 
-    //__LINE__, line_n, image->x2, line->x1);
-                            int min_x = group->get_x();
-                            mwindow->draw_pixmap(image->pixmap,
-                                x + image->x - min_x,
-                                image->y + line->y1.get(i));
-                            int x1 = x + image->x - min_x + image->pixmap->get_w();
-                            int x2 = x + image->x2 - line->x1;
-                            int y2 = image->y + line->y1.get(i) + image->pixmap->get_h() / 2;
-                            draw_8va_line(group, x1, x2, y2);
+                            DrawObject *image = temp_8va->images.get(0);
+// only the current_8va x2 is updated
+                            int image_x2 = staff->current_8va->images.get(0)->x2;
+//printf("Capture::draw_score %d line=%d x2=%d x1=%d drawing extended 8va\n", 
+//__LINE__, score->lines.size() - 1, image->x2, line->x1);
+                            if(image_x2 > line->x1)
+                            {
+                                int min_x = temp_8va->get_x();
+                                mwindow->draw_pixmap(image->pixmap,
+                                    x + image->x - min_x,
+                                    image->y + line->y1(i));
+                                int x1 = x + image->x - min_x + image->pixmap->get_w();
+                                int x2 = x + image_x2 - line->x1;
+                                int y2 = image->y + line->y1(i) + image->pixmap->get_h() / 2;
+                                draw_8va_line(temp_8va, x1, x2, y2);
+                            }
                         }
                     }
                 }
@@ -1286,13 +1425,16 @@ void Capture::draw_score(int do_flash, int do_lock)
             for(int i = 0; i < score->staves.size(); i++)
             {
                 Staff *staff = score->staves.get(i);
-                int y = line->y1.get(i);
+                int y = line->y1(i);
 
 // array range used by the current beat
                 staff->beat_start = staff->beat_end;
                 for(int j = staff->beat_start; j < staff->groups.size(); j++)
                 {
                     Group *group = staff->groups.get(j);
+                    if(group->type == IS_OCTAVE)
+                        group = line->get_temp_8va(group);
+                    if(!group) continue;
 
                     if(group->time == current_time)
                     {
@@ -1432,8 +1574,8 @@ void Capture::button_press_event()
             for(int i = 0; i < score->staves.size(); i++)
             {
                 Staff *staff = score->staves.get(i);
-                if(mwindow->get_relative_cursor_y() >= line->y1.get(i) + line->min_y.get(i) &&
-                    mwindow->get_relative_cursor_y() < line->y1.get(i) + line->max_y.get(i))
+                if(mwindow->get_relative_cursor_y() >= line->y1(i) + line->min_y(i) &&
+                    mwindow->get_relative_cursor_y() < line->y1(i) + line->max_y(i))
                 {
                     int got_it = 0;
                     for(int j = score->beats.size() - 1; j >= 0; j--)
@@ -1513,7 +1655,7 @@ void Capture::button_press2(int line_n, Beat *beat, int staff_n)
             Group *group = new Group(beat->time, IS_OCTAVE);
 // find direction of the 8va
 //printf("Capture::button_press_event %d\n", __LINE__);
-            if(mwindow->get_relative_cursor_y() < line->y1.get(staff_n) + LINE_SPACING * 2)
+            if(mwindow->get_relative_cursor_y() < line->y1(staff_n) + LINE_SPACING * 2)
                 group->octave = 1;
             else
                 group->octave = -1;
@@ -1674,8 +1816,8 @@ void Capture::draw_cursor()
             for(int i = 0; i < score->staves.size() && !got_it; i++)
             {
                 Staff *staff = score->staves.get(i);
-                if(mwindow->cursor_y >= line->y1.get(i) + line->min_y.get(i) &&
-                    mwindow->cursor_y < line->y1.get(i) + line->max_y.get(i))
+                if(mwindow->cursor_y >= line->y1(i) + line->min_y(i) &&
+                    mwindow->cursor_y < line->y1(i) + line->max_y(i))
                 {
 // Use the beat coordinate
                     for(int j = score->beats.size() - 1; j >= 0; j--)

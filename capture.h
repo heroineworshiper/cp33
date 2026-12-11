@@ -87,7 +87,7 @@ public:
     void button_press_event();
     void button_press2(int line_n, Beat *beat, int staff_n);
     int cursor_motion_event();
-    void process_group(Staff *staff, Group *group);
+    void process_group(Staff *staff, Group *group, Line *line);
     void draw_group(Line *line, int y, Staff *staff, Group *group);
     void draw_8va_line(Group *group, int x1, int x2, int y2);
     void draw_cursor();
@@ -118,6 +118,8 @@ public:
     BC_Pixmap *flat;
     BC_Pixmap *natural;
     BC_Pixmap *quarter;
+    BC_Pixmap *grace;
+    BC_Pixmap *accent;
     BC_Pixmap *ledger;
     BC_Pixmap *treble;
     BC_Pixmap *bass;

@@ -1,6 +1,6 @@
 /*
  * MUSIC READER
- * Copyright (C) 2021-2025 Adam Williams <broadcast at earthling dot net>
+ * Copyright (C) 2021-2026 Adam Williams <broadcast at earthling dot net>
  * 
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -352,6 +352,57 @@ int KeySelector::handle_event()
 
 
 
+CaptureGrace::CaptureGrace(int x, int y)
+ : BC_Toggle(x, 
+    y, 
+    MWindow::instance->theme->get_image_set("grace_toggle"), 
+    MWindow::instance->current_operation == DO_GRACE_NOTE)
+{
+    set_tooltip("Grace note");
+}
+
+
+int CaptureGrace::handle_event()
+{
+    if(MWindow::instance->current_operation != DO_GRACE_NOTE)
+    {
+        MWindow::instance->current_operation = DO_GRACE_NOTE;
+        CaptureMenu::instance->update_buttons();
+    }
+    else
+    {
+        MWindow::instance->set_cursor(ARROW_CURSOR, 0, 0);
+        MWindow::instance->current_operation = IDLE;
+    }
+    return 1;
+}
+
+CaptureAccent::CaptureAccent(int x, int y)
+ : BC_Toggle(x, 
+    y, 
+    MWindow::instance->theme->get_image_set("accent_toggle"), 
+    MWindow::instance->current_operation == DO_ACCENT)
+{
+    set_tooltip("Toggle accent");
+}
+
+
+int CaptureAccent::handle_event()
+{
+    if(MWindow::instance->current_operation != DO_ACCENT)
+    {
+        MWindow::instance->current_operation = DO_ACCENT;
+        CaptureMenu::instance->update_buttons();
+    }
+    else
+    {
+        MWindow::instance->set_cursor(ARROW_CURSOR, 0, 0);
+        MWindow::instance->current_operation = IDLE;
+    }
+    return 1;
+}
+
+
 
 BarsFollowEdits::BarsFollowEdits(int x, int y)
  : BC_CheckBox(x, 
@@ -377,7 +428,7 @@ CaptureMenu::CaptureMenu()
     0,
 	MWindow::instance->theme->get_image_set("reader")[0]->get_w() * 4 + 
         MWindow::instance->theme->margin * 2, 
-	MWindow::instance->theme->get_image_set("reader")[0]->get_h() * 7 + 
+	MWindow::instance->theme->get_image_set("reader")[0]->get_h() * 8 + 
         MWindow::instance->theme->margin * 2,
     -1,
     -1,
@@ -467,7 +518,14 @@ void CaptureMenu::create_objects()
     add_tool(bar = new CaptureBar(x, y));
 
     x = x1;
-    y += erase1->get_h();
+    y += bar->get_h();
+    add_tool(grace = new CaptureGrace(x, y));
+    x += grace->get_w();
+    add_tool(accent = new CaptureAccent(x, y));
+
+
+    x = x1;
+    y += grace->get_h();
     add_tool(window = new BarsFollowEdits(x, y));
 
     x = x1;
@@ -537,6 +595,8 @@ void CaptureMenu::update_buttons()
     rest->set_value(MWindow::instance->current_operation == CAPTURE_REST);
     key->set_value(MWindow::instance->current_operation == CAPTURE_KEY);
     bar->set_value(MWindow::instance->current_operation == CAPTURE_BAR);
+    grace->set_value(MWindow::instance->current_operation == DO_GRACE_NOTE);
+    accent->set_value(MWindow::instance->current_operation == DO_ACCENT);
 }
 
 void CaptureMenu::update_save()

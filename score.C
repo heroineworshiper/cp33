@@ -28,6 +28,10 @@
 Score* Score::instance = 0;
 extern int capture_page;
 
+DrawObject::DrawObject()
+{
+}
+
 DrawObject::DrawObject(int x,
     int y,
     BC_Pixmap *pixmap)
@@ -45,6 +49,20 @@ void DrawObject::set(int x,
     this->x = x;
     this->y = y;
     this->pixmap = pixmap;
+}
+
+void DrawObject::copy_from(DrawObject *src)
+{
+    this->x = src->x;
+    this->y = src->y;
+    this->pixmap = src->pixmap;
+    this->x2 = src->x2;
+    this->abs_x = src->abs_x;
+    this->abs_y = src->abs_y;
+    this->w = src->w;
+    this->h = src->h;
+    this->note = src->note;
+    this->pixmap = src->pixmap;
 }
 
 int DrawObject::is_accidental()
@@ -508,13 +526,16 @@ int Score::find_delete_object(int cursor_x,
 // compute start & end time inclusive of current page
     double start_time = 0;
     double end_time = 0;
-    for(int line1 = 0; line1 < lines.size(); line1++)
+// start & end line exclusive of current page
+    int line1 = 0;
+    int line2 = 0;
+    for(line1 = 0; line1 < lines.size(); line1++)
     {
         Line *line = lines.get(line1);
         if(line->page == ::capture_page)
         {
             start_time = line->start_time;
-            for(int line2 = line1; line2 < lines.size(); line2++)
+            for(line2 = line1; line2 < lines.size(); line2++)
             {
                 line = lines.get(line2);
                 if(line->page == ::capture_page)
@@ -556,7 +577,6 @@ int Score::find_delete_object(int cursor_x,
                     }
                     break;
                 case IS_CLEFF:
-                case IS_OCTAVE:
                 case IS_REST:
                 {
                     DrawObject *image = group->images.get(0);
@@ -621,6 +641,44 @@ int Score::find_delete_object(int cursor_x,
             }
         }
     }
+
+// search temp 8va's
+    for(int line_n = line1; line_n < line2; line_n++)
+    {
+        Line *line = lines.get(line_n);
+        for(int i = 0; i < line->temp_8vas.size(); i++)
+        {
+            Group *group = line->temp_8vas.get(i);
+            DrawObject *image = group->images.get(0);
+// get border of temp_8va
+            *x = image->abs_x;
+            *y = image->abs_y;
+            *w = image->pixmap->get_w();
+            *h = image->pixmap->get_h();
+            if(cursor_x >= *x &&
+                cursor_y >= *y &&
+                cursor_x < *x + *w &&
+                cursor_y < *y + *h)
+            {
+//printf("Score::find_delete_object %d\n", __LINE__);
+                *image_n = 0;
+// get the orig group_n, staff_n
+                for(*staff_n = 0; *staff_n < staves.size(); (*staff_n)++)
+                {
+                    Staff *staff = staves.get(*staff_n);
+                    for(*group_n = 0; *group_n < staff->groups.size(); (*group_n)++)
+                    {
+                        Group *orig_group = staff->groups.get(*group_n);
+                        if(orig_group == group->orig_group)
+                        {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     return 0;
 }
 
@@ -655,7 +713,7 @@ void Score::delete_object(Staff *staff, double time, double length)
 
 // shrink 8va
                 if(group2->type == IS_OCTAVE &&
-                    group2->time <= time &&
+                    group2->time < time &&
                     group2->time + group2->length > time)
                 {
                     group2->length -= length;
@@ -830,12 +888,13 @@ void Staff::reset(int all)
         for(int i = 0; i < groups.size(); i++)
         {
             Group *group = groups.get(i);
-            for(int j = 0; j < group->images.size(); j++)
-            {
-                DrawObject *image = group->images.get(j);
-                image->abs_x = image->abs_y = 0x7fffffff;
-                image->note = 0;
-            }
+            group->images.remove_all_objects();
+//             for(int j = 0; j < group->images.size(); j++)
+//             {
+//                 DrawObject *image = group->images.get(j);
+//                 image->abs_x = image->abs_y = 0x7fffffff;
+//                 image->note = 0;
+//             }
         }
     }
 }
@@ -939,6 +998,7 @@ void Group::reset()
     cleff = TREBLE;
     key = KEY_C;
     octave = 0;
+    orig_group = 0;
 }
 
 void Group::copy_from(Group *src)
@@ -949,10 +1009,17 @@ void Group::copy_from(Group *src)
     this->cleff = src->cleff;
     this->key = src->key;
     this->octave = src->octave;
+    this->orig_group = src->orig_group;
     for(int i = 0; i < src->notes.size(); i++)
     {
         Note *note = this->notes.append(new Note);
         note->copy_from(src->notes.get(i));
+    }
+
+    for(int i = 0; i < src->images.size(); i++)
+    {
+        DrawObject *dst = this->images.append(new DrawObject);
+        dst->copy_from(src->images.get(i));
     }
 }
 
@@ -1027,7 +1094,22 @@ int Group::get_abs_y()
     return min_y;
 }
 
-
+int Group::get_staff_n()
+{
+    Score *score = Score::instance;
+    Group *ptr = this;
+    if(orig_group) ptr = orig_group;
+    for(int i = 0; i < score->staves.size(); i++)
+    {
+        Staff *staff = score->staves.get(i);
+        for(int j = 0; j < staff->groups.size(); j++)
+        {
+            Group *ptr2 = staff->groups.get(j);
+            if(ptr2 == ptr) return i;
+        }
+    }
+    return -1;
+}
 
 // sort from lowest to highest to simplify drawing
 void Group::append(Note *note)
@@ -1157,20 +1239,58 @@ void Beat::reset()
 
 
 
-Line::Line(double start_time, int x1, int x_pad, int staves)
+Line::Line(double start_time, int x1, int x_pad, int staves_)
 {
     this->start_time = this->end_time = start_time;
     this->x1 = x1;
     this->x_pad = x_pad;
     this->page = 0;
-    for(int i = 0; i < staves; i++)
+    for(int i = 0; i < staves_; i++)
     {
-        max_y.append(LINE_SPACING * 4);
-        min_y.append(0);
-        y1.append(0);
+        staves.append(new LineStaff(0, LINE_SPACING * 4, 0));
     }
 }
 
+Line::~Line()
+{
+    staves.remove_all_objects();
+    temp_8vas.remove_all_objects();
+}
+
+int& Line::y1(int staff)
+{
+    return staves.get(staff)->y1;
+}
+
+int& Line::min_y(int staff)
+{
+    return staves.get(staff)->min_y;
+}
+
+int& Line::max_y(int staff)
+{
+    return staves.get(staff)->max_y;
+}
+
+Group* Line::get_temp_8va(Group *orig_group)
+{
+    for(int i = 0; i < temp_8vas.size(); i++)
+    {
+        if(temp_8vas.get(i)->orig_group == orig_group) return temp_8vas.get(i);
+    }
+    return 0;
+}
+
+LineStaff::LineStaff(int min_y, int max_y, int y1)
+{
+    this->min_y = min_y;
+    this->max_y = max_y;
+    this->y1 = y1;
+}
+
+LineStaff::~LineStaff()
+{
+}
 
 
 

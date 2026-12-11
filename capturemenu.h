@@ -130,6 +130,21 @@ public:
     int handle_event();
 };
 
+
+class CaptureGrace : public BC_Toggle
+{
+public:
+    CaptureGrace(int x, int y);
+    int handle_event();
+};
+
+class CaptureAccent : public BC_Toggle
+{
+public:
+    CaptureAccent(int x, int y);
+    int handle_event();
+};
+
 class KeySelector : public BC_PopupTextBox
 {
 public:
@@ -158,6 +173,8 @@ public:
     End8va *end_8va;
     CaptureRest *rest;
     CaptureBar *bar;
+    CaptureGrace *grace;
+    CaptureAccent *accent;
     KeyButton *key;
     KeySelector *key_selector;
     ArrayList <BC_ListBoxItem*> key_items;

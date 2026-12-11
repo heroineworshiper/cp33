@@ -87,6 +87,8 @@
 #define CAPTURE_REST 12
 #define CAPTURE_KEY 13
 #define CAPTURE_BAR 14
+#define DO_GRACE_NOTE 15
+#define DO_ACCENT 16
 
 
 

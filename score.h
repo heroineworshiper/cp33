@@ -75,9 +75,10 @@
 #define MIDDLE_OCTAVE ((MIDDLE_C - MIN_C) / OCTAVE)
 
 #define MAX_STAVES 16
-#define LINE_SPACING 10
+#define LINE_SPACING 10  // space between ledger lines
 #define CLEFF_SPACING 50 // space between cleffs
-#define STAFF_SPACING 80 // space between staffs
+//#define STAFF_SPACING 80 // space between staffs
+#define LINE_SPACING2 50  // space between lines
 #define BEAT_PAD 5
 
 
@@ -88,6 +89,7 @@ public:
     DrawObject(int x, int y, BC_Pixmap *pixmap);
 
     void set(int x, int y, BC_Pixmap *pixmap);
+    void copy_from(DrawObject *src);
     int is_accidental();
 // maximum X of the pixmap
     int get_x2();
@@ -160,6 +162,8 @@ public:
     int get_abs_x();
     int get_abs_y();
     void copy_from(Group *src);
+// get the staff which owns the group
+    int get_staff_n();
 
 // absolute starting time in beats
 // playback will need to factor in object type
@@ -187,6 +191,8 @@ public:
 // values computed during drawing
     ArrayList<DrawObject*> images;
     int advance;
+// if it's a temp_8va in a Line, point to the original;
+    Group *orig_group;
 };
 
 class Staff
@@ -233,25 +239,44 @@ public:
     int x;
 };
 
+class LineStaff
+{
+public:
+    LineStaff(int min_y, int max_y, int y1);
+    ~LineStaff();
+
+// extents of each staff, relative to y1
+    int min_y;
+    int max_y;
+// abs y of top line of each staff.  Draw the side bars using this
+    int y1;
+};
+
 class Line
 {
 public:
     Line(double start_time, int x1, int x_pad, int staves);
+    ~Line();
+
+    int& y1(int staff);
+    int& min_y(int staff);
+    int& max_y(int staff);
+// get the temp 8va for this group
+    Group* get_temp_8va(Group *orig_group);
 
     double start_time;
 // inclusive
     double end_time;
-// extents of each staff, relative to y1
-    ArrayList<int> min_y;
-    ArrayList<int> max_y;
-// abs y of top line of each staff.  Draw the side bars using this
-    ArrayList<int> y1;
 // x to subtract from the objects, for line wrapping calculations
     int x1;
 // x to add to objects, for replicated objects
     int x_pad;
 // the page number
     int page;
+// staff objects related to this line
+    ArrayList<LineStaff*> staves;
+// temporary 8va's to draw on this line, with temporary coordinates
+    ArrayList<Group*> temp_8vas;
 };
 
 
